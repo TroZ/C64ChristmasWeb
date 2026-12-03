@@ -1,0 +1,8 @@
+{
+  "tasks": {
+    "test": "deno test --allow-read tools/tests/",
+    "compare": "deno run --allow-read tools/compare.js",
+    "render": "deno run --allow-read --allow-write=tools/output tools/render.js",
+    "extract": "deno run --allow-read --allow-write=shared/data tools/extract.js"
+  }
+}

@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Seasons Greetings from Commodore - Classic</title>
+  <link rel="stylesheet" href="../shared/ui/style.css">
+</head>
+<body>
+  <main>
+    <div id="monitor">
+      <canvas id="screen" width="384" height="247" aria-label="Seasons Greetings from Commodore demo"></canvas>
+      <div id="start" role="button" tabindex="0" aria-label="Start the demo">
+        <pre>
+    **** COMMODORE 64 BASIC V2 ****
+
+ 64K RAM SYSTEM  38911 BASIC BYTES FREE
+
+READY.
+LOAD"COMMODORE DEMO",8,1
+
+SEARCHING FOR COMMODORE DEMO
+LOADING
+READY.
+<span class="cursor">RUN</span></pre>
+        <p class="hint">Click or press Enter to run (sound on)</p>
+      </div>
+    </div>
+    <div id="bar">
+      <span id="status" aria-live="polite">ready.</span>
+      <span class="controls">
+        <button id="mute" type="button" aria-pressed="false">Mute</button>
+        <button id="fullscreen" type="button">Fullscreen</button>
+      </span>
+    </div>
+    <p class="credit">Classic: a JavaScript port of the 1983 Commodore 64 demo "Seasons Greetings from Commodore". <a href="../index.html">All versions</a></p>
+  </main>
+
+  <script src="../shared/c64/sid-core.js"></script>
+  <script src="../shared/c64/vic.js"></script>
+  <script src="../shared/c64/sid.js"></script>
+  <script src="../shared/c64/clock.js"></script>
+  <script src="../shared/data/assets.js"></script>
+  <script src="js/demo.js"></script>
+  <script src="../shared/ui/main.js"></script>
+</body>
+</html>
