@@ -1,2 +1,6 @@
 tools/output/
 tools/tests/output/
+# Your own music and the song list made from it (only the scripts and instructions are kept)
+songs/*
+!songs/README.txt
+!songs/make-playlist.*

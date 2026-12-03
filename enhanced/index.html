@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Seasons Greetings from Commodore - Enhanced</title>
+  <link rel="stylesheet" href="../shared/ui/style.css">
+  <link rel="stylesheet" href="css/enhanced.css">
+</head>
+<body>
+  <main class="enhanced">
+    <div id="stage">
+      <div id="monitor">
+        <canvas id="screen" width="320" height="200" aria-label="Seasons Greetings from Commodore demo"></canvas>
+        <div id="start" role="button" tabindex="0" aria-label="Start the demo">
+          <pre>
+    **** COMMODORE 64 BASIC V2 ****
+
+ 64K RAM SYSTEM  38911 BASIC BYTES FREE
+
+READY.
+LOAD"SEASONS GREETINGS",8,1
+
+SEARCHING FOR SEASONS GREETINGS
+LOADING
+READY.
+<span class="cursor">RUN</span></pre>
+          <p class="hint">Click or press Enter to run (sound on)<br><span class="songs"></span></p>
+        </div>
+      </div>
+      <div id="player" role="toolbar" aria-label="Music">
+        <button id="play" type="button" title="Pause (Space)" aria-label="Pause" disabled>&#x275a;&#x275a;</button>
+        <button id="next" type="button" title="Next song (N)" aria-label="Next song" disabled>&#x25b6;&#x2759;</button>
+        <span id="time" aria-label="Song position"></span>
+        <span id="title" aria-live="polite"></span>
+        <button id="playlist" type="button" title="Playlist (P)">Playlist</button>
+        <button id="fullscreen" type="button" title="Fullscreen (F)" aria-label="Fullscreen">&#x26f6;</button>
+      </div>
+    </div>
+    <p class="credit">Enhanced: the 1983 Commodore 64 demo with your own music. Keys: Space pause, N next, P playlist, M mute, F fullscreen. <a href="../index.html">All versions</a></p>
+  </main>
+
+  <dialog id="playlist-dialog" aria-labelledby="pl-heading">
+    <header>
+      <h2 id="pl-heading">Playlist</h2>
+      <button type="button" class="x" data-close aria-label="Close">&#x2715;</button>
+    </header>
+    <div class="pl-body">
+      <section>
+        <label for="pl-available">Available songs</label>
+        <div class="pl-tools">
+          <label for="pl-sort">Sort by</label>
+          <select id="pl-sort">
+            <option value="file">File name</option>
+            <option value="title">Song title</option>
+            <option value="album">Album, then title</option>
+            <option value="artist">Artist, then title</option>
+          </select>
+        </div>
+        <select id="pl-available" size="16"></select>
+      </section>
+      <div class="pl-move">
+        <button id="pl-add" type="button" title="Add to the end of the playlist" aria-label="Add to playlist">&#x25b6;</button>
+        <button id="pl-remove" type="button" title="Remove from the playlist" aria-label="Remove from playlist">&#x25c0;</button>
+      </div>
+      <section>
+        <label for="pl-list">Playlist</label>
+        <div class="pl-tools">
+          <button id="pl-up" type="button">Move up</button>
+          <button id="pl-down" type="button">Move down</button>
+        </div>
+        <select id="pl-list" size="16"></select>
+      </section>
+    </div>
+    <footer>
+      <span id="pl-count"></span>
+      <button type="button" data-close>Close</button>
+    </footer>
+  </dialog>
+
+  <script src="../shared/c64/sid-core.js"></script>
+  <script src="../shared/c64/vic.js"></script>
+  <script src="../shared/c64/sid.js"></script>
+  <script src="../shared/c64/clock.js"></script>
+  <script src="../shared/data/assets.js"></script>
+  <script src="../songs/playlist.js" onerror="void 0"></script>
+  <script src="js/music.js"></script>
+  <script src="js/demo.js"></script>
+  <script src="js/playlist.js"></script>
+  <script src="js/main.js"></script>
+</body>
+</html>
