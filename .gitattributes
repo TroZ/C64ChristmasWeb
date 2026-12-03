@@ -1,0 +1,4 @@
+* text=auto eol=lf
+*.d64 binary
+*.bin binary
+*.png binary

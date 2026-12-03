@@ -126,7 +126,7 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 a { color: var(--accent); }
 
 /* Landing page */
-.landing { max-width: 720px; text-align: center; }
+.landing { max-width: 720px; margin: 0 auto; text-align: center; }
 .landing h1 {
   margin: 0 0 4px;
   color: var(--accent);
