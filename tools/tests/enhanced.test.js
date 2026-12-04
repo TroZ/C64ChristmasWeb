@@ -18,7 +18,7 @@ function run(fakeMusic, seconds, onStep) {
     const r = gen.next();
     if (r.done) break;
     if (r.value) X.clock.spend(r.value);
-    if (onStep) onStep(X);
+    if (onStep && onStep(X)) break;
   }
   return { X, scenes };
 }
@@ -41,32 +41,34 @@ function fakePlayer(len, count = 3) {
   return m;
 }
 
-const SCENE_ORDER = ['Seasons Greetings', 'Good Christian Men Rejoice', 'Jingle Bells', 'Silent Night',
-  'Rudolph the Red-Nosed Reindeer', 'Angels We Have Heard on High', 'Frosty the Snowman', 'end'];
+const SCENE_ORDER = ['Seasons Greetings', 'Good Christian Men Rejoice', 'Jingle Bells', 'Sledding', 'Silent Night',
+  'Menorah', 'Rudolph the Red-Nosed Reindeer', 'Angels We Have Heard on High', 'Frosty the Snowman', 'Snowball Fight', 'end'];
 
 Deno.test('without a song list: the original carols, in order, without the sales pitch, then it loops', () => {
-  const { scenes } = run(null, 600);
+  const { scenes } = run(null, 700);
   const names = scenes.map((s) => s.name);
-  assert.deepEqual(names.slice(0, 9), [...SCENE_ORDER, 'Seasons Greetings']);
+  assert.deepEqual(names.slice(0, SCENE_ORDER.length + 1), [...SCENE_ORDER, 'Seasons Greetings']);
   assert.ok(!names.includes('The Commodore 64'));
 });
 
 Deno.test('the original carols keep their classic timing when there is no song list', () => {
-  const { scenes } = run(null, 300);
+  const { scenes } = run(null, 450);
   const at = (n) => scenes.find((s) => s.name === n).t;
-  // Classic: Jingle Bells starts about 77 s in and Frosty about 210 s in (see tools/compare.js)
-  const d = at('Frosty the Snowman') - at('Jingle Bells');
+  // Classic: Jingle Bells starts about 77 s in and Frosty about 210 s in (see tools/compare.js);
+  // without the new scenes in between (Sledding and Menorah borrow carols) that is 100-160 s.
+  const d = at('Frosty the Snowman') - at('Jingle Bells') - (at('Silent Night') - at('Sledding'))
+    - (at('Rudolph the Red-Nosed Reindeer') - at('Menorah'));
   assert.ok(d > 100 && d < 160, `${d.toFixed(1)} s`);
 });
 
 Deno.test('with songs: every scene but the intro starts the next song and lasts until it ends', () => {
   const m = fakePlayer(30, 4);
   const { X, scenes } = run(m, 400, (X) => { m.X = X; });
-  // intro (no song), then six scenes with a song each, wrapping round the 4-song playlist
+  // intro (no song), then nine scenes with a song each, wrapping round the 4-song playlist
   assert.deepEqual(m.plays.slice(0, 6).map((p) => p.song), ['song0.mp3', 'song1.mp3', 'song2.mp3', 'song3.mp3', 'song0.mp3', 'song1.mp3']);
-  const songScenes = scenes.filter((s) => s.name !== 'Seasons Greetings' && s.name !== 'end').slice(0, 6);
-  assert.deepEqual(songScenes.map((s) => s.name), SCENE_ORDER.slice(1, 7));
-  for (let i = 0; i < 5; i++) {
+  const songScenes = scenes.filter((s) => s.name !== 'Seasons Greetings' && s.name !== 'end').slice(0, 9);
+  assert.deepEqual(songScenes.map((s) => s.name), SCENE_ORDER.slice(1, 10));
+  for (let i = 0; i < 8; i++) {
     const len = songScenes[i + 1].t - songScenes[i].t;
     // the song is 30 s; the scene notices within one note's pause
     assert.ok(len >= 30 && len < 31.5, `${songScenes[i].name}: ${len.toFixed(2)} s`);
@@ -131,15 +133,36 @@ Deno.test('song URLs are encoded per path segment', () => {
 // ---------------------------------------------------------------------------
 // Pass 2: scene animations (run without a song list, so scenes keep the original carols' length)
 
-const sceneTimes = (() => {
-  const { scenes } = run(null, 230);
-  return Object.fromEntries(scenes.map((s, i) => [s.name, [s.t, scenes[i + 1] ? scenes[i + 1].t : 1e9]]));
-})();
+// All scene tests watch one shared run of the program (without a song list), which
+// plays every scene once and stops at the closing spiral.
+const watchers = [];
+let sharedRunDone = false;
+function runShared() {
+  if (sharedRunDone) return;
+  sharedRunDone = true;
+  run(null, 1000, (X) => {
+    for (const w of watchers) {
+      if (w.error || X.sceneNow !== w.scene) continue;
+      try { w.step(X); } catch (e) { w.error = e; }
+    }
+    return X.sceneNow === 'end';
+  });
+}
 
-/** Step through one scene, calling fn(X) at every step inside it. */
-function during(name, fn, opts = {}) {
-  const [, t1] = sceneTimes[name];
-  return run(null, t1 + 1, (X) => { if (X.sceneNow === name) fn(X); }, opts);
+/**
+ * A test of one scene: make(during) sets up its state, calls during(scene, step)
+ * to have step(X) called at every step of that scene, and returns the check to
+ * run afterwards.
+ */
+function sceneTest(title, make) {
+  const w = { scene: null, step: null, error: null, check: null };
+  w.check = make((scene, step) => { w.scene = scene; w.step = step; });
+  watchers.push(w);
+  Deno.test(title, () => {
+    runShared();
+    if (w.error) throw w.error;
+    w.check();
+  });
 }
 
 Deno.test('logos: every logo fits the sprite limits and its outline covers it', () => {
@@ -173,7 +196,7 @@ Deno.test('intro: the chosen logo is shown with its text, and its snow outline r
   }
 });
 
-Deno.test('village: the dark grey house is light grey, and window lights go off and on', () => {
+sceneTest('village: the dark grey house is light grey, and window lights go off and on', (during) => {
   let grey = 0, offSeen = 0, maxOff = 0;
   during('Good Christian Men Rejoice', (X) => {
     const C = X.vic.color, S = X.vic.screen;
@@ -185,11 +208,13 @@ Deno.test('village: the dark grey house is light grey, and window lights go off 
     if (off) offSeen++;
     maxOff = Math.max(maxOff, off);
   });
-  assert.equal(grey, 0, 'dark grey cells left');
-  assert.ok(offSeen > 0 && maxOff > 0, 'no window went dark');
+  return () => {
+    assert.equal(grey, 0, 'dark grey cells left');
+    assert.ok(offSeen > 0 && maxOff > 0, 'no window went dark');
+  };
 });
 
-Deno.test('tree: all lights blink, then 5 random big lights, then one running light', () => {
+sceneTest('tree: all lights blink, then 5 random big lights, then one running light', (during) => {
   const states = [];
   during('Jingle Bells', (X) => {
     if (X.vic.regs[0x15] !== 0x7f) return;
@@ -200,15 +225,17 @@ Deno.test('tree: all lights blink, then 5 random big lights, then one running li
     }
     if (states.at(-1) !== big) states.push(big);
   });
-  // pixel totals: all small = 6 x 6 dots; each big light adds its cross
-  const allSmall = Math.min(...states), allBig = Math.max(...states);
-  assert.ok(allBig > allSmall * 3, `${allSmall} / ${allBig}`);
-  const firstMixed = states.findIndex((s) => s !== allSmall && s !== allBig);
-  assert.ok(firstMixed > 2, 'blinking all together comes first');
-  assert.ok(states.slice(firstMixed).some((s) => s < allSmall + (allBig - allSmall) / 10), 'a single running light appears');
+  return () => {
+    // pixel totals: all small = 6 x 6 dots; each big light adds its cross
+    const allSmall = Math.min(...states), allBig = Math.max(...states);
+    assert.ok(allBig > allSmall * 3, `${allSmall} / ${allBig}`);
+    const firstMixed = states.findIndex((s) => s !== allSmall && s !== allBig);
+    assert.ok(firstMixed > 2, 'blinking all together comes first');
+    assert.ok(states.slice(firstMixed).some((s) => s < allSmall + (allBig - allSmall) / 10), 'a single running light appears');
+  };
 });
 
-Deno.test('candle: drops of wax run down the sides of the candle', () => {
+sceneTest('candle: drops of wax run down the sides of the candle', (during) => {
   const seen = new Map();
   during('Silent Night', (X) => {
     const S = X.vic.screen;
@@ -216,11 +243,13 @@ Deno.test('candle: drops of wax run down the sides of the candle', () => {
       for (let r = 0; r < 25; r++) if (S[r * 40 + col] === ch && X.vic.color[r * 40 + col] === 2) seen.set(`${col}:${r}`, true);
     }
   });
-  const rows = [...seen.keys()];
-  assert.ok(rows.length >= 6, `drip seen at ${rows.join(' ')}`);
+  return () => {
+    const rows = [...seen.keys()];
+    assert.ok(rows.length >= 6, `drip seen at ${rows.join(' ')}`);
+  };
 });
 
-Deno.test('angels: one point of the star at a time turns white; the centre stays yellow', () => {
+sceneTest('angels: one point of the star at a time turns white; the centre stays yellow', (during) => {
   const POINTS = [[3, 19], [4, 19], [4, 20], [5, 20], [5, 21], [6, 20], [6, 19], [7, 19], [6, 18], [5, 18], [5, 17], [4, 18]];
   const whites = new Set();
   let bad = 0;
@@ -232,6 +261,90 @@ Deno.test('angels: one point of the star at a time turns white; the centre stays
     if (w.length > 2) bad++;
     if (w.length) whites.add(w.join('|'));
   });
-  assert.equal(bad, 0);
-  assert.ok(whites.size >= 4, `only ${whites.size} different points lit`);
+  return () => {
+    assert.equal(bad, 0);
+    assert.ok(whites.size >= 4, `only ${whites.size} different points lit`);
+  };
+});
+
+// ---------------------------------------------------------------------------
+// Pass 3: new scenes
+
+sceneTest('sledding: a hill with trees; sledders ride down it, left to right, one at a time', (during) => {
+  const rides = [];
+  let cur = null, maskOk = true, picOk = false;
+  during('Sledding', (X) => {
+    const V = X.vic.regs, S = X.vic.screen;
+    if (!X.state.tick) return;
+    // the hill: white below the slope, from about row 6 on the left to row 19 on the right
+    picOk = S[10 * 40 + 0] === 0xa0 && S[10 * 40 + 39] === 32 && S[24 * 40 + 39] === 0xa0 && S.includes(0x41);
+    if (!(V[0x15] & 0x80) || !(V[0x1b] & 0x80)) maskOk = false;
+    if ((V[0x15] & 3) === 3) {
+      const x = V[0] | ((V[0x10] & 1) << 8), y = V[1];
+      assert.equal(V[2], V[0]); assert.equal(V[3], V[1]);
+      if (!cur || x < cur.x - 100) { cur = { x0: x, x, y0: y, y, t0: X.clock.time, t: X.clock.time, shirt: V[0x27] }; rides.push(cur); }
+      assert.ok(x >= cur.x && y >= cur.y, 'moves right and down');
+      cur.x = x; cur.y = y; cur.t = X.clock.time;
+    } else cur = null;
+  });
+  return () => {
+    assert.ok(picOk, 'hill and trees drawn');
+    assert.ok(maskOk, 'the white sprite stays behind the bottom-left tree');
+    const whole = rides.filter((r) => r.x0 < 30 && r.x > 330);
+    assert.ok(whole.length >= 3, `${whole.length} whole rides`);
+    for (const r of whole) {
+      assert.ok(r.t - r.t0 > 3.5 && r.t - r.t0 < 7.2, `ride took ${(r.t - r.t0).toFixed(2)} s`);
+      assert.ok([2, 7].includes(r.shirt));
+    }
+  };
+});
+
+sceneTest('snowball fight: the two children throw snowballs at each other', (during) => {
+  const throws = [[], []];
+  let flying = [false, false];
+  during('Snowball Fight', (X) => {
+    const V = X.vic.regs, S = X.vic.screen;
+    if (!X.state.tick) return;
+    assert.equal(S[20 * 40 + 5], 0xa0);
+    for (const b of [0, 1]) {
+      const on = !!(V[0x15] & (1 << b));
+      if (on && !flying[b]) throws[b].push({ x: V[b * 2] | (((V[0x10] >> b) & 1) << 8), t: X.clock.time });
+      flying[b] = on;
+    }
+  });
+  return () => {
+    for (const b of [0, 1]) {
+      assert.ok(throws[b].length >= 4, `child ${b + 1}: ${throws[b].length} throws`);
+      for (let i = 1; i < throws[b].length; i++) {
+        const gap = throws[b][i].t - throws[b][i - 1].t;
+        assert.ok(gap > 2.9 && gap < 5.8, `gap ${gap.toFixed(2)} s`);
+      }
+    }
+    assert.ok(throws[0][0].x < 140 && throws[1][0].x > 200, 'each throws from their own side');
+  };
+});
+
+sceneTest('menorah: the shamash is lit, then one candle every 2 s from the left; 5 s after all nine, they go out', (during) => {
+  const FLAME_CELLS = [[5, 4], [5, 8], [5, 12], [5, 16], [2, 20], [5, 24], [5, 28], [5, 32], [5, 36]];
+  const changes = [];
+  let colours = new Set(), last = '';
+  during('Menorah', (X) => {
+    const S = X.vic.screen, C = X.vic.color;
+    if (!X.state.tick) return;
+    const lit = FLAME_CELLS.map(([r, c]) => (S[r * 40 + c] === 0x5a ? 1 : 0)).join('');
+    for (const [r, c] of FLAME_CELLS) if (S[r * 40 + c] === 0x5a) colours.add(C[r * 40 + c]);
+    if (lit !== last) { changes.push({ lit, t: X.clock.time }); last = lit; }
+  });
+  return () => {
+    if (changes[0].lit === '000000000') changes.shift();      // the first frame, before the flames are drawn
+    const seq = changes.map((c) => c.lit);
+    assert.deepEqual(seq.slice(0, 10), ['000010000', '100010000', '110010000', '111010000', '111110000',
+      '111111000', '111111100', '111111110', '111111111', '000010000']);
+    for (let i = 1; i < 9; i++) {
+      const gap = changes[i].t - changes[i - 1].t;
+      if (i > 1) assert.ok(Math.abs(gap - 2) < 0.1, `gap ${gap.toFixed(2)}`);
+    }
+    assert.ok(Math.abs(changes[9].t - changes[8].t - 5) < 0.1);
+    assert.ok(colours.has(7) && colours.has(8) && colours.has(2), [...colours].join(','));
+  };
 });

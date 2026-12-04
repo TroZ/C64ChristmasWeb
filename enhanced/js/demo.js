@@ -1065,6 +1065,373 @@
     yield 600;
   }
 
+  // ---------------------------------------------------------------------------
+  // Enhanced: new scenes, drawn with the character set and sprites the way the
+  // original's scenes are. Their pictures are made here and shown with the
+  // original's reveal effects; per-frame movement runs in st.tick.
+  // ---------------------------------------------------------------------------
+
+  const SLED_BOY = 0xf0, SLED = 0xf1, BALL = 0xf2, SPLAT = 0xf3, SOLID = 0xf4;
+  extraSprites[SOLID] = new Uint8Array(64).fill(0xff, 0, 63);
+
+  /** An empty picture: spaces, coloured white (so falling snow is white). */
+  function blankPicture() {
+    return { chars: new Uint8Array(1000).fill(32), colors: new Uint8Array(1000).fill(1) };
+  }
+  function put(pic, row, col, ch, color) {
+    if (row < 0 || row > 24 || col < 0 || col > 39) return;
+    pic.chars[row * 40 + col] = ch; pic.colors[row * 40 + col] = color;
+  }
+
+  /** Set a sprite's position in display coordinates (0, 0 = the top left of the picture). */
+  function placeSprite(n, x, y) {
+    const sx = Math.round(x) + 24;
+    V[n * 2] = sx & 255;
+    V[0x10] = sx & 256 ? V[0x10] | (1 << n) : V[0x10] & ~(1 << n);
+    V[n * 2 + 1] = (Math.round(y) + 50) & 255;
+  }
+
+  /** Sprite data from rows of text: '#' set (hires), or '.ABC' = bit pairs 00 01 10 11 (multicolour). */
+  function spriteFromText(rows) {
+    const d = new Uint8Array(64);
+    rows.forEach((s, y) => {
+      if (s.length === 24) for (let x = 0; x < 24; x++) { if (s[x] === '#') d[y * 3 + (x >> 3)] |= 0x80 >> (x & 7); }
+      else for (let x = 0; x < 12; x++) d[y * 3 + (x >> 2)] |= '.ABC'.indexOf(s[x]) << (6 - 2 * (x & 3));
+    });
+    return d;
+  }
+
+  /** A character of the character set as sprite data, in the sprite's rightmost 8 pixels. */
+  function charSprite(code) {
+    const d = new Uint8Array(64);
+    for (let y = 0; y < 8; y++) d[y * 3 + 2] = assets.chargen[code * 8 + y];
+    return d;
+  }
+  extraSprites[BALL] = charSprite(0x51);     // a ball (PETSCII $71)
+  extraSprites[SPLAT] = charSprite(0x2a);    // *
+
+  // Lower 0/8 ... 8/8 of a cell filled: space, the lower block characters, reverse space.
+  const LOWER = [0x20, 0x64, 0x6f, 0x79, 0x62, 0xf8, 0xf7, 0xe3, 0xa0];
+
+  /**
+   * A fir tree: a spade (PETSCII $61) on top, then rows of green between
+   * reversed triangles ($A9 on the left, $7F on the right), then a brown trunk.
+   */
+  function drawTree(pic, col, top, rows, trunk) {
+    put(pic, top, col, 0x41, 5);
+    for (let i = 1; i <= rows; i++) {
+      put(pic, top + i, col - i, 0xe9, 5);
+      for (let c = col - i + 1; c < col + i; c++) put(pic, top + i, c, 0xa0, 5);
+      put(pic, top + i, col + i, 0xdf, 5);
+    }
+    for (let t = 1; t <= trunk; t++) put(pic, top + rows + t, col, 0xa0, 9);
+  }
+
+  /** Light snowfall, as in the Frosty scene: one snow step per note. */
+  function* snowHook() {
+    yield* sceneSnow();
+    yield 20;
+  }
+
+  // --- Sledding ---------------------------------------------------------------
+
+  // The hill: 3/4 of the screen high on the left, 1/4 on the right.
+  const HILL_LEFT = 50, HILL_RIGHT = 150;
+  const SLOPE = (HILL_RIGHT - HILL_LEFT) / 320;
+  const hillTop = (x) => HILL_LEFT + SLOPE * x;
+
+  function sleddingPicture() {
+    const pic = blankPicture();
+    const cellTop = (c) => Math.round(hillTop(c * 8 + 4));
+    for (let c = 0; c < 40; c++) {
+      const y = cellTop(c), r = y >> 3;
+      put(pic, r, c, LOWER[8 - (y & 7)], 1);
+      for (let rr = r + 1; rr < 25; rr++) put(pic, rr, c, 0xa0, 1);
+    }
+    // Trees along the ridge: the lowest green row stays clear of the snow at the
+    // tree's left (uphill) edge, the trunk reaches down to the snow.
+    for (const [col, rows] of [[3, 2], [9, 3], [16, 2], [22, 3], [29, 2], [35, 3]]) {
+      const bottom = (cellTop(col - rows) >> 3) - 1;
+      drawTree(pic, col, bottom - rows, rows, Math.max(1, (cellTop(col) >> 3) - bottom));
+    }
+    drawTree(pic, 3, 19, 2, 1);          // one more at the bottom left, on the snow (see sledding())
+    return pic;
+  }
+
+  // The boy (multicolour: A = blue trousers and hat, B = shirt, C = face) and his sled (hires, brown),
+  // drawn level; the sled and the boy's legs are tilted to the hill's slope when the sprites are made.
+  const BOY = [
+    '..AAAA......',
+    '.AAAAAA.....',
+    '..CCCC......',
+    '..CCCCC.....',
+    '..CCCC......',
+    '..BBBB......',
+    '.BBBBBB.....',
+    '.BBBBBBBBCC.',
+    '.BBBBB......',
+    '.BBBBB......',
+    '.AAAAAAAAAA.',
+    '.AAAAAAAAAAA',
+  ];
+  const SLED_ROWS = [
+    '##################.#....',
+    '.#......#......#...#....',
+    '###################.....',
+  ];
+  const SLED_TOP = 12;                   // sled row 0 is just under the boy
+  const LEGS = 10;                       // the boy's first row of legs
+
+  /** The boy and sled sprites, tilted, with the first `cut` pixels (an even number) cut off on the left. */
+  const sledCache = new Map();
+  function sledSprites(cut) {
+    if (sledCache.has(cut)) return sledCache.get(cut);
+    const drop = (x) => Math.round(x * SLOPE);
+    const boy = new Uint8Array(64), sled = new Uint8Array(64);
+    BOY.forEach((s, y) => {
+      for (let c = 0; c < 12; c++) {
+        // he sits upright; only his legs follow the slope
+        const v = '.ABC'.indexOf(s[c]), cc = c - cut / 2, yy = y + drop(y < LEGS ? 7 : 2 * c + 1);
+        if (v > 0 && cc >= 0 && yy < 21) boy[yy * 3 + (cc >> 2)] |= v << (6 - 2 * (cc & 3));
+      }
+    });
+    SLED_ROWS.forEach((s, y) => {
+      for (let x = 0; x < 24; x++) {
+        const xx = x - cut, yy = SLED_TOP + y + drop(x);
+        if (s[x] === '#' && xx >= 0 && yy < 21) sled[yy * 3 + (xx >> 3)] |= 0x80 >> (xx & 7);
+      }
+    });
+    const r = { boy, sled };
+    sledCache.set(cut, r);
+    return r;
+  }
+
+  /** One sledder at a time rides down the hill, left to right, in 4-7 s; the next starts a second later. */
+  function sledRides() {
+    let ride = null, next = clock.time + 0.5;
+    const DEPTH = 9;                     // sprite top below the ridge (the runners are 29 px lower)
+    return () => {
+      const t = clock.time;
+      if (!ride) {
+        if (t < next) return;
+        ride = { t0: t, len: 4 + Math.random() * 3 };
+        V[0x27] = random(2) ? 2 : 7;      // red or yellow shirt
+      }
+      const x = -48 + ((t - ride.t0) / ride.len) * 368;
+      if (x >= 320) { V[0x15] &= ~3; ride = null; next = t + 1; return; }
+      // Sprites can't go left of X = 0 (24 pixels left of the picture): cut the image instead.
+      const cut = x < -24 ? Math.ceil((-24 - x) / 4) * 2 : 0;
+      const sp = sledSprites(cut);
+      extraSprites[SLED_BOY] = sp.boy; extraSprites[SLED] = sp.sled;
+      const sx = Math.max(x, -24);
+      placeSprite(0, sx, hillTop(x) + DEPTH);
+      placeSprite(1, sx, hillTop(x) + DEPTH);
+      V[0x15] |= 3;
+    };
+  }
+
+  /** SLEDDING: a boy sleds down a snowy hill under the trees, in light snow. */
+  function* sledding() {
+    restoreScreen();
+    picture = sleddingPicture();
+    V[0x15] = 0; V[0x10] = 0;
+    yield* growPicture();
+    S[SPRPTR] = SLED_BOY; S[SPRPTR + 1] = SLED; S[SPRPTR + 7] = SOLID;
+    V[0x1c] = 0x01;                      // the boy is multicolour
+    V[0x25] = 14; V[0x26] = 10;          // light blue trousers, face as in the Frosty scene
+    V[0x28] = 9;                         // brown sled
+    V[0x17] = 0x83; V[0x1d] = 0x83;
+    // The tree at the bottom left stands on the snow, but its triangles' empty
+    // halves show the black background: a white sprite behind the characters
+    // (its priority bit set) fills them in.
+    V[0x1b] = 0x80; V[0x2e] = 1;
+    placeSprite(7, 4, 148);
+    V[0x15] = 0x80;
+    st.hook = snowHook;
+    st.tick = sledRides();
+    yield 400;
+  }
+
+  // --- Snowball fight -----------------------------------------------------------
+
+  const GROUND = 136;                    // the snow covers the bottom third (rows 17-24)
+
+  function snowballPicture() {
+    const pic = blankPicture();
+    for (let i = 17 * 40; i < 1000; i++) { pic.chars[i] = 0xa0; pic.colors[i] = 1; }
+    for (const [col, rows] of [[2, 2], [15, 3], [24, 2], [38, 3]]) drawTree(pic, col, 16 - rows, rows, 1);
+    return pic;
+  }
+
+  // The two children from the Frosty scene: their frames for standing, winding up, throwing and being hit.
+  const KIDS = [
+    { sprite: 2, x: 40, y: 118, frames: { rest: 0xdd, windup: 0xdc, throw: 0xdb, hit: 0xda }, hand: [46, 9], dir: 1 },
+    { sprite: 3, x: 232, y: 118, frames: { rest: 0xd9, windup: 0xd7, throw: 0xd8, hit: 0xd6 }, hand: [10, 8], dir: -1 },
+  ];
+
+  /**
+   * Every 3 to 5 seconds each child throws a snowball at the other: it flies a
+   * little too far and off the screen, lands short in the snow, or hits.
+   */
+  function snowballs() {
+    const kids = KIDS.map((k, i) => ({ ...k, ball: i, state: 'rest', until: 0, next: clock.time + 1 + i * 1.5 + Math.random() * 2, flight: null }));
+    const frame = (k, f) => { S[SPRPTR + k.sprite] = k.frames[f]; };
+    kids.forEach((k) => { frame(k, 'rest'); placeSprite(k.sprite, k.x, k.y); });
+    function launch(k) {
+      const other = kids[1 - kids.indexOf(k)];
+      const x0 = k.x + k.hand[0], y0 = k.y + k.hand[1];
+      const tx = other.x + 26, ty = other.y + 16 + random(8);
+      const outcome = ['over', 'short', 'hit'][random(3)];
+      let x1 = tx, y1 = ty;
+      if (outcome === 'over') y1 = other.y - 6;                          // just over the head, then on
+      if (outcome === 'short') { x1 = x0 + (tx - x0) * (0.45 + Math.random() * 0.25); y1 = GROUND + 12 + random(16); }
+      k.flight = { x0, y0, x1, y1, h: 28 + random(16), t0: clock.time, len: Math.abs(x1 - x0) / 190, outcome, target: other };
+      V[0x15] |= 1 << k.ball;
+      S[SPRPTR + k.ball] = BALL;
+    }
+    function fly(k, t) {
+      const f = k.flight;
+      const u = (t - f.t0) / f.len;
+      if (f.outcome === 'hit' && u >= 1) {
+        if (S[SPRPTR + k.ball] === BALL) {                                // the splat, and the other flinches
+          S[SPRPTR + k.ball] = SPLAT;
+          if (f.target.state === 'rest') { f.target.state = 'hit'; f.target.until = t + 0.5; frame(f.target, 'hit'); }
+        }
+        if (u >= 1 + 0.3 / f.len) { V[0x15] &= ~(1 << k.ball); k.flight = null; }
+        return;
+      }
+      if (f.outcome === 'short' && u >= 1) { V[0x15] &= ~(1 << k.ball); k.flight = null; return; }
+      const x = f.x0 + (f.x1 - f.x0) * u;
+      const y = f.y0 + (f.y1 - f.y0) * u - 4 * f.h * u * (1 - u);
+      if (x < -8 || x > 328 || y > 200) { V[0x15] &= ~(1 << k.ball); k.flight = null; return; }
+      placeSprite(k.ball, x - 4 + 8, y - 4);                              // the ball is in the sprite's last 8 pixels
+    }
+    return () => {
+      const t = clock.time;
+      for (const k of kids) {
+        if (k.state === 'rest' && t >= k.next && !k.flight) { k.state = 'windup'; k.until = t + 0.25; frame(k, 'windup'); }
+        else if (k.state === 'windup' && t >= k.until) { k.state = 'throw'; k.until = t + 0.35; frame(k, 'throw'); launch(k); }
+        else if ((k.state === 'throw' || k.state === 'hit') && t >= k.until) {
+          if (k.state === 'throw') k.next = t + 3 + Math.random() * 2;
+          k.state = 'rest'; frame(k, 'rest');
+        }
+        if (k.flight) fly(k, t);
+      }
+    };
+  }
+
+  /** SNOWBALL FIGHT: the children from the Frosty scene throw snowballs at each other. */
+  function* snowballFight() {
+    restoreScreen();
+    picture = snowballPicture();
+    V[0x15] = 0; V[0x10] = 0;
+    yield* growPicture();
+    V[0x1b] = 0; V[0x1c] = 0x0c;         // children (sprites 2, 3) multicolour; snowballs (0, 1) in front
+    V[0x17] = 0x0c; V[0x1d] = 0x0c;
+    V[0x27] = 1; V[0x28] = 1; V[0x29] = 7; V[0x2a] = 2;
+    V[0x25] = 0x0e; V[0x26] = 0x0a;
+    st.tick = snowballs();
+    V[0x15] = 0x0c;
+    st.hook = snowHook;
+    yield 400;
+  }
+
+  // --- Menorah --------------------------------------------------------------------
+
+  const LBLUE = 14, BLUE = 6, WHITE = 1;
+  const MENORAH_ARMS = [1, 2, 3, 4];
+  const armCol = (k, side) => 20 + side * 4 * k;          // k = 1..4, side -1 left / +1 right
+  const armBottom = (k) => 9 + 3 * k;                     // rows 12, 15, 18, 21
+  // The flames' cells, left to right; the shamash (the centre, lit first) is index 4.
+  const FLAMES = [
+    ...[4, 3, 2, 1].map((k) => [5, armCol(k, -1)]), [2, 20], ...[1, 2, 3, 4].map((k) => [5, armCol(k, 1)]),
+  ];
+
+  /**
+   * A menorah: nine candles on cups, eight on square arms round a central stem
+   * on a foot. The metal is light blue, lit from the top left: a thin white
+   * line on its upper and left edges, a blue one on its lower and right edges.
+   */
+  function menorahPicture() {
+    const pic = blankPicture();
+    const metal = new Set();
+    const at = (r, c) => r * 40 + c;
+    const body = (r, c) => { put(pic, r, c, 0xa0, LBLUE); metal.add(at(r, c)); };
+    // only on cells that are not metal or already edged
+    const edge = (r, c, ch, color) => { if (!metal.has(at(r, c)) && pic.chars[at(r, c)] === 32) put(pic, r, c, ch, color); };
+    const vertical = (c, r0, r1) => { for (let r = r0; r <= r1; r++) body(r, c); };
+    const horizontal = (r, c0, c1) => { for (let c = c0; c <= c1; c++) body(r, c); };
+    // the stem and arms
+    vertical(20, 6, 22);
+    for (const k of MENORAH_ARMS) {
+      for (const side of [-1, 1]) {
+        const c = armCol(k, side), b = armBottom(k);
+        vertical(c, 9, b);
+        horizontal(b, Math.min(c, 20), Math.max(c, 20));
+      }
+    }
+    // the foot
+    for (let c = 18; c <= 22; c++) body(23, c);
+    for (let c = 15; c <= 25; c++) body(24, c);
+    put(pic, 23, 17, 0xe9, LBLUE); put(pic, 23, 23, 0xdf, LBLUE);
+    put(pic, 24, 14, 0xe9, LBLUE); put(pic, 24, 26, 0xdf, LBLUE);
+    // highlights and shadows: white bars above and to the left, blue below and to the right
+    for (const i of [...metal]) {
+      const r = Math.floor(i / 40), c = i % 40;
+      if (r >= 23) continue;
+      edge(r, c - 1, 0x67, WHITE);           // bar at the right of the cell to the left
+      edge(r - 1, c, 0x6f, WHITE);           // lower quarter of the cell above
+    }
+    for (const i of [...metal]) {
+      const r = Math.floor(i / 40), c = i % 40;
+      if (r >= 23) continue;
+      edge(r, c + 1, 0x65, BLUE);            // bar at the left of the cell to the right
+      edge(r + 1, c, 0x77, BLUE);            // upper quarter of the cell below
+    }
+    // cups and candles (they cover the edging above the arms' tops)
+    for (const [fr, c] of FLAMES) {
+      const cup = fr + 3;
+      put(pic, cup, c - 1, 0x5f, WHITE); put(pic, cup, c, 0xa0, LBLUE); put(pic, cup, c + 1, 0x69, BLUE);
+      put(pic, fr + 1, c, 0xa0, WHITE); put(pic, fr + 2, c, 0xa0, WHITE);
+      put(pic, fr, c, 32, 1);
+      for (const cc of [c - 1, c + 1]) for (const rr of [fr + 1, fr + 2]) put(pic, rr, cc, 32, 1);
+    }
+    return pic;
+  }
+
+  /**
+   * The shamash burns from the start; every 2 s the leftmost unlit candle is
+   * lit. When all nine burn, 5 s later they all go out but the shamash. Each
+   * frame, each flame may flicker orange (1 in 64) or red (1 in 64).
+   */
+  function menorahLights() {
+    const lit = FLAMES.map((_, i) => i === 4);
+    let next = clock.time + 2;
+    return () => {
+      const t = clock.time;
+      if (t >= next) {
+        const i = lit.indexOf(false);
+        if (i < 0) { lit.fill(false); lit[4] = true; next = t + 2; }
+        else { lit[i] = true; next = t + (lit.includes(false) ? 2 : 5); }
+      }
+      FLAMES.forEach(([r, c], i) => {
+        const cell = r * 40 + c;
+        if (!lit[i]) { S[cell] = 32; return; }
+        const n = random(64);
+        S[cell] = 0x5a; C[cell] = n === 0 ? 8 : n === 1 ? 2 : 7;
+      });
+    };
+  }
+
+  /** MENORAH: the candles are lit one by one. */
+  function* menorah() {
+    st.hook = function* () { yield 6; };
+    picture = menorahPicture();
+    V[0x15] = 0;
+    yield* dissolveIn();
+    st.tick = menorahLights();
+  }
+
   /** The end [$CB96]: spiral clear and a pause. */
   function* theEnd() {
     yield silence();
@@ -1203,14 +1570,18 @@
     }
   }
 
-  // name, set-up routine, original tune (played when there is no song list), J, K
+  // name, set-up routine, original tune (played when there is no song list), J, K.
+  // The new scenes borrow a carol when there is no song list.
   const SCENES = [
     ['Good Christian Men Rejoice', goodChristian, 'goodChristian', 94, 20],
     ['Jingle Bells', jingleBells, 'jingleBells', 88, 25],
+    ['Sledding', sledding, 'jingleBells', 88, 25],
     ['Silent Night', silentNight, 'silentNight', 120, 30],
+    ['Menorah', menorah, 'goodChristian', 94, 20],
     ['Rudolph the Red-Nosed Reindeer', rudolph, 'rudolph', 35, 80],
     ['Angels We Have Heard on High', angels, 'angels', 129, 15],
     ['Frosty the Snowman', frosty, 'frosty', 62, 40],
+    ['Snowball Fight', snowballFight, 'frosty', 62, 40],
   ];
 
   function* runScene([name, setup, tune, J, K]) {
@@ -1275,5 +1646,5 @@
     drawPicture = wrap('drawPicture', drawPicture);
   }
 
-  X.demo = { program, init, scenes: { intro, goodChristian, jingleBells, silentNight, rudolph, angels, frosty, theEnd }, SCENES };
+  X.demo = { program, init, scenes: { intro, goodChristian, jingleBells, sledding, silentNight, menorah, rudolph, angels, frosty, snowballFight, theEnd }, SCENES };
 })(globalThis.XMAS = globalThis.XMAS || {});
