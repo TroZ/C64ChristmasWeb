@@ -349,7 +349,10 @@
     const names = X.logos ? X.logos.names : ['commodore'];
     let name;
     if (X.forceLogo) name = X.forceLogo;           // for previews and tests
-    else do name = names[random(names.length)]; while (names.length > 1 && name === st.lastLogo);
+    else if (X.firstLogo) {                        // the first time: the page's browser (main.js)
+      name = names.includes(X.firstLogo) ? X.firstLogo : 'commodore';
+      X.firstLogo = null;
+    } else do name = names[random(names.length)]; while (names.length > 1 && name === st.lastLogo);
     st.lastLogo = name;
     return name === 'commodore' ? null : X.logos.build(name);
   }

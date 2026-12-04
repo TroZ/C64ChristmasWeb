@@ -20,6 +20,9 @@
   const fullBtn = document.getElementById('fullscreen');
   const dialog = document.getElementById('playlist-dialog');
 
+  // The first intro shows this browser's logo (or Commodore's); later ones pick at random.
+  X.firstLogo = X.logos.detect(navigator);
+
   const MAX_STEP = 0.25;     // seconds: after a longer stall (hidden tab) the demo pauses instead of racing
 
   // The song list from songs/playlist.js (or playlist.json when served over HTTP).

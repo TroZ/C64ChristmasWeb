@@ -14,7 +14,7 @@ the timing stays within a quarter of a second over the whole 4½-minute program.
 | Folder | Version | Status |
 |---|---|---|
 | `classic/` | Faithful recreation of the original C64 program | Done |
-| `enhanced/` | Your own music, no border, new animations and scenes | In progress |
+| `enhanced/` | Your own music, no border, new animations and scenes | Done |
 
 ## To run
 
@@ -34,7 +34,8 @@ pixel shape of a US TV set, as large as the window allows.
   picture has play/pause, next, the song's time and title, and a playlist editor; the
   playlist is kept in the browser. Without a song list the original music plays.
 - The sales pitch is gone.
-- New animations: the intro shows one of several logos (Commodore, Chrome, Firefox, Edge,
+- New animations: the intro shows the logo of the browser you are using (or Commodore's), then
+  a random one each time round (Commodore, Chrome, Firefox, Edge,
   Opera, Safari) with snow piling up on it; window lights go off and on in the village and
   the city; the tree's lights blink in three patterns; wax drips down the candle; the star
   above the angel twinkles.

@@ -133,6 +133,44 @@ Deno.test('song URLs are encoded per path segment', () => {
 // ---------------------------------------------------------------------------
 // Pass 2: scene animations (run without a song list, so scenes keep the original carols' length)
 
+Deno.test('the browser is recognised from its navigator; unknown browsers get the Commodore logo', () => {
+  const { detect } = load(ENHANCED).logos;
+  const ua = (s) => ({ userAgent: s });
+  const brands = (list, s = '') => ({ userAgent: s, userAgentData: { brands: list.map((brand) => ({ brand, version: '1' })) } });
+  const CHROME_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+  assert.equal(detect(brands(['Google Chrome', 'Chromium', 'Not_A Brand'], CHROME_UA)), 'chrome');
+  assert.equal(detect(brands(['Microsoft Edge', 'Chromium'], CHROME_UA + ' Edg/131.0')), 'edge');
+  assert.equal(detect(brands(['Opera', 'Chromium'], CHROME_UA + ' OPR/115.0')), 'opera');
+  assert.equal(detect(brands(['Chromium', 'Not_A Brand'], CHROME_UA)), 'commodore');            // e.g. Vivaldi
+  assert.equal(detect({ ...brands(['Brave', 'Chromium'], CHROME_UA), brave: {} }), 'commodore');
+  assert.equal(detect(ua(CHROME_UA)), 'chrome');
+  assert.equal(detect(ua('Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:133.0) Gecko/20100101 Firefox/133.0')), 'firefox');
+  assert.equal(detect(ua('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Safari/605.1.15')), 'safari');
+  assert.equal(detect(ua('Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/131.0 Mobile/15E148 Safari/604.1')), 'chrome');
+  assert.equal(detect(ua('Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) FxiOS/133.0 Mobile/15E148 Safari/605.1.15')), 'firefox');
+  assert.equal(detect(ua('Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) SamsungBrowser/26.0 Chrome/122.0 Mobile Safari/537.36')), 'commodore');
+  assert.equal(detect(ua('')), 'commodore');
+  assert.equal(detect(undefined), 'commodore');
+});
+
+Deno.test('the first intro shows the logo of the browser, later ones a random logo', () => {
+  /** The logo each intro picks, for the first `loops` loops of the program. */
+  function introLogos(firstLogo, loops) {
+    const X = load(ENHANCED);
+    X.music = null; X.firstLogo = firstLogo; X.demo.init(); X.clock.reset();
+    const logos = [];
+    X.onScene = (name) => { if (name === 'Good Christian Men Rejoice') logos.push(X.state.lastLogo); };
+    const gen = X.demo.program();
+    while (logos.length < loops) { const r = gen.next(); if (r.value) X.clock.spend(r.value); }
+    return { logos, X };
+  }
+  const { logos, X } = introLogos('opera', 2);
+  assert.equal(logos[0], 'opera');
+  assert.ok(X.logos.names.includes(logos[1]) && logos[1] !== 'opera', `second intro: ${logos[1]}`);
+  assert.equal(X.firstLogo, null, 'used only once');
+  assert.deepEqual(introLogos('netscape', 1).logos, ['commodore'], 'a browser without a logo');
+});
+
 // All scene tests watch one shared run of the program (without a song list), which
 // plays every scene once and stops at the closing spiral.
 const watchers = [];

@@ -156,5 +156,34 @@
     };
   }
 
-  X.logos = { names: ['commodore', ...Object.keys(LOGOS)], build, LOGOS };
+  /**
+   * The logo for the browser the page runs in ('commodore' when it is not one
+   * of ours or can't be told). nav is the browser's navigator object.
+   * Chromium browsers name themselves in userAgentData.brands; others (and
+   * browsers on iOS, which are all Safari underneath) only in the user agent.
+   */
+  function detect(nav) {
+    if (!nav) return 'commodore';
+    const brands = (nav.userAgentData && nav.userAgentData.brands || []).map((b) => b.brand);
+    if (brands.length && !nav.brave) {
+      if (brands.includes('Microsoft Edge')) return 'edge';
+      if (brands.some((b) => /^Opera/.test(b))) return 'opera';
+      if (brands.includes('Google Chrome')) return 'chrome';
+      if (brands.some((b) => b === 'Chromium')) {
+        // other Chromium browsers; Opera only shows in the user agent on some versions
+        return /\bOPR\//.test(nav.userAgent || '') ? 'opera' : 'commodore';
+      }
+    }
+    if (nav.brave) return 'commodore';
+    const ua = nav.userAgent || '';
+    if (/\bEdg(e|A|iOS)?\//.test(ua)) return 'edge';
+    if (/\bOPR\/|\bOpera\b|\bOPT\//.test(ua)) return 'opera';
+    if (/\bFirefox\/|\bFxiOS\//.test(ua)) return 'firefox';
+    if (/SamsungBrowser|Vivaldi|YaBrowser|UCBrowser/.test(ua)) return 'commodore';
+    if (/\bCriOS\/|\bChrome\//.test(ua)) return 'chrome';
+    if (/\bSafari\//.test(ua) && /\bVersion\//.test(ua)) return 'safari';
+    return 'commodore';
+  }
+
+  X.logos = { names: ['commodore', ...Object.keys(LOGOS)], build, detect, LOGOS };
 })(globalThis.XMAS = globalThis.XMAS || {});
