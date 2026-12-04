@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { load, ENGINE } from './lib/load.js';
 
-const ENHANCED = [...ENGINE, 'enhanced/js/music.js', 'enhanced/js/demo.js'];
+const ENHANCED = [...ENGINE, 'enhanced/js/music.js', 'enhanced/js/logos.js', 'enhanced/js/demo.js'];
 
 /** Run the Enhanced program, recording scene starts; music is a fake player or null. */
 function run(fakeMusic, seconds, onStep) {
@@ -12,7 +12,7 @@ function run(fakeMusic, seconds, onStep) {
   X.demo.init();
   X.clock.reset();
   const scenes = [];
-  X.onScene = (name) => scenes.push({ name, t: X.clock.time });
+  X.onScene = (name) => { scenes.push({ name, t: X.clock.time }); X.sceneNow = name; };
   const gen = X.demo.program();
   while (X.clock.time < seconds) {
     const r = gen.next();
@@ -126,4 +126,112 @@ Deno.test('playlist: load() saves the reconciled state; the index wraps after ed
 Deno.test('song URLs are encoded per path segment', () => {
   const X = load(ENHANCED);
   assert.equal(X.music.songUrl('Album #1/01 50% off?.mp3'), '../songs/Album%20%231/01%2050%25%20off%3F.mp3');
+});
+
+// ---------------------------------------------------------------------------
+// Pass 2: scene animations (run without a song list, so scenes keep the original carols' length)
+
+const sceneTimes = (() => {
+  const { scenes } = run(null, 230);
+  return Object.fromEntries(scenes.map((s, i) => [s.name, [s.t, scenes[i + 1] ? scenes[i + 1].t : 1e9]]));
+})();
+
+/** Step through one scene, calling fn(X) at every step inside it. */
+function during(name, fn, opts = {}) {
+  const [, t1] = sceneTimes[name];
+  return run(null, t1 + 1, (X) => { if (X.sceneNow === name) fn(X); }, opts);
+}
+
+Deno.test('logos: every logo fits the sprite limits and its outline covers it', () => {
+  const X = load(ENHANCED);
+  assert.deepEqual(X.logos.names, ['commodore', 'chrome', 'firefox', 'edge', 'opera', 'safari']);
+  for (const name of X.logos.names.slice(1)) {
+    const L = X.logos.build(name);
+    assert.ok(L.layers.length >= 2 && L.layers.length <= 5, name);
+    assert.ok(L.text.startsWith('FROM ') && L.text.length <= 38, name);
+    for (const { data } of L.layers) for (let i = 0; i < 63; i++) assert.equal(data[i] & ~L.mask[i], 0, `${name} byte ${i}`);
+    const lit = L.mask.reduce((a, b) => a + b.toString(2).replace(/0/g, '').length, 0);
+    assert.ok(lit > 200, `${name}: only ${lit} pixels`);
+  }
+});
+
+Deno.test('intro: the chosen logo is shown with its text, and its snow outline rises behind it', () => {
+  for (const name of ['commodore', 'safari']) {
+    const X = load(ENHANCED);
+    X.music = null; X.forceLogo = name; X.demo.init(); X.clock.reset();
+    const g = X.demo.program();
+    let text = '', seenAt = 0;
+    while (X.clock.time < 40 && !(seenAt && X.clock.time > seenAt + 0.5)) {
+      const r = g.next(); if (r.value) X.clock.spend(r.value);
+      const row = [...X.vic.screen.subarray(18 * 40, 19 * 40)].map((c) => (c < 32 ? String.fromCharCode(c + 64) : c === 32 ? ' ' : String.fromCharCode(c))).join('').trim();
+      if (row.startsWith('FROM')) { text = row; seenAt = seenAt || X.clock.time; }
+    }
+    assert.equal(text, name === 'commodore' ? 'FROM COMMODORE' : 'FROM APPLE SAFARI');
+    const V = X.vic.regs;
+    if (name === 'commodore') assert.equal(V[0x15], 0x7f);
+    else { assert.equal(V[0x15], 0xff); assert.ok(V[0x01] - V[0x0f] === 3, `outline raised ${V[0x01] - V[0x0f]} px`); }
+  }
+});
+
+Deno.test('village: the dark grey house is light grey, and window lights go off and on', () => {
+  let grey = 0, offSeen = 0, maxOff = 0;
+  during('Good Christian Men Rejoice', (X) => {
+    const C = X.vic.color, S = X.vic.screen;
+    let off = 0;
+    for (let i = 0; i < 1000; i++) {
+      if (X.assets.screens.village.colors[i] === 11 && S[i] === X.assets.screens.village.chars[i] && C[i] === 11) grey++;
+      if (X.assets.screens.village.colors[i] === 7 && C[i] === 11) off++;
+    }
+    if (off) offSeen++;
+    maxOff = Math.max(maxOff, off);
+  });
+  assert.equal(grey, 0, 'dark grey cells left');
+  assert.ok(offSeen > 0 && maxOff > 0, 'no window went dark');
+});
+
+Deno.test('tree: all lights blink, then 5 random big lights, then one running light', () => {
+  const states = [];
+  during('Jingle Bells', (X) => {
+    if (X.vic.regs[0x15] !== 0x7f) return;
+    let big = 0;
+    for (let n = 1; n < 7; n++) {
+      const d = X.vic.spriteData(X.vic.screen[0x3f8 + n]);
+      big += d.reduce((a, b) => a + b.toString(2).replace(/0/g, '').length, 0);
+    }
+    if (states.at(-1) !== big) states.push(big);
+  });
+  // pixel totals: all small = 6 x 6 dots; each big light adds its cross
+  const allSmall = Math.min(...states), allBig = Math.max(...states);
+  assert.ok(allBig > allSmall * 3, `${allSmall} / ${allBig}`);
+  const firstMixed = states.findIndex((s) => s !== allSmall && s !== allBig);
+  assert.ok(firstMixed > 2, 'blinking all together comes first');
+  assert.ok(states.slice(firstMixed).some((s) => s < allSmall + (allBig - allSmall) / 10), 'a single running light appears');
+});
+
+Deno.test('candle: drops of wax run down the sides of the candle', () => {
+  const seen = new Map();
+  during('Silent Night', (X) => {
+    const S = X.vic.screen;
+    for (const [col, ch] of [[15, 0x67], [24, 0x65]]) {
+      for (let r = 0; r < 25; r++) if (S[r * 40 + col] === ch && X.vic.color[r * 40 + col] === 2) seen.set(`${col}:${r}`, true);
+    }
+  });
+  const rows = [...seen.keys()];
+  assert.ok(rows.length >= 6, `drip seen at ${rows.join(' ')}`);
+});
+
+Deno.test('angels: one point of the star at a time turns white; the centre stays yellow', () => {
+  const POINTS = [[3, 19], [4, 19], [4, 20], [5, 20], [5, 21], [6, 20], [6, 19], [7, 19], [6, 18], [5, 18], [5, 17], [4, 18]];
+  const whites = new Set();
+  let bad = 0;
+  during('Angels We Have Heard on High', (X) => {
+    const C = X.vic.color;
+    if (!X.state.tick) return;                                // still drawing the picture
+    if (C[5 * 40 + 19] !== 7) bad++;
+    const w = POINTS.filter(([r, c]) => C[r * 40 + c] === 1).map(String);
+    if (w.length > 2) bad++;
+    if (w.length) whites.add(w.join('|'));
+  });
+  assert.equal(bad, 0);
+  assert.ok(whites.size >= 4, `only ${whites.size} different points lit`);
 });

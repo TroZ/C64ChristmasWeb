@@ -14,6 +14,8 @@
  * user's playlist (enhanced/js/music.js) and lasts until that song ends,
  * calling its animation hook at the pace the original carol did. Without a
  * song list the original carols play, as in the Classic version.
+ * Scenes also have new animations (marked "Enhanced:"), some of them run
+ * by st.tick, which is called about once a frame while the scene plays.
  *
  * Every routine is a generator that yields the CPU cycles the original code
  * would take (see shared/c64/clock.js), so timing follows the real machine.
@@ -30,7 +32,13 @@
   const sidW = (reg, val) => sid.write(reg, val & 255, clock.time);
 
   vic.charRom = assets.chargen;
-  vic.spriteData = (p) => assets.sprites[p] || null;
+  // Enhanced: sprite blocks made at run time (logos, tree lights), by pointer value.
+  const extraSprites = {};
+  vic.spriteData = (p) => extraSprites[p] || assets.sprites[p] || null;
+  const LOGO_BLOCK = 0xe0;     // 0xe0-0xe4 logo colours, 0xe5 outline, 0xe7 empty
+  const TREE_BLOCK = 0xe8;     // 0xe8-0xed tree lights (sprites 1-6)
+  extraSprites[0xe7] = new Uint8Array(64);
+  const random = (n) => Math.floor(Math.random() * n);
 
   // ---------------------------------------------------------------------------
   // BASIC timing. These are estimates for C64 BASIC V2 (in CPU cycles); an empty
@@ -106,6 +114,9 @@
     rudolphPhase: 0,      // [$98AB]
     sleigh: [0, 0],       // [$9AC8/9, $9ACA/B] X of reindeer and of sleigh (9 bits)
   };
+  st.tick = null;           // Enhanced: per-frame animation of the current scene
+  st.logo = null;           // Enhanced: the intro's logo (null: the original Commodore logo)
+  st.lastLogo = '';
   X.state = st;
 
   // Picture being drawn by the reveal effects [$C0BA]
@@ -328,7 +339,40 @@
 
   // The logo parts rise out of the snow one pixel at a time.
   const raiseLogoTop = () => { V[0x0b]--; V[0x0d]--; };     // [$C8E9] sprites 5 and 6
-  const raiseLogoBase = () => { V[0x07]--; V[0x09]--; };    // [$C8D6] sprites 3 and 4
+  const raiseLogoBase = () => {                             // [$C8D6] sprites 3 and 4
+    if (st.logo) V[0x0f]--;                                 // Enhanced: a logo's outline, sprite 7
+    else { V[0x07]--; V[0x09]--; }
+  };
+
+  /** Enhanced: pick a logo at random (not the last one), or null for Commodore's own. */
+  function pickLogo() {
+    const names = X.logos ? X.logos.names : ['commodore'];
+    let name;
+    if (X.forceLogo) name = X.forceLogo;           // for previews and tests
+    else do name = names[random(names.length)]; while (names.length > 1 && name === st.lastLogo);
+    st.lastLogo = name;
+    return name === 'commodore' ? null : X.logos.build(name);
+  }
+
+  /**
+   * Enhanced: put a logo in place of the Commodore logo's sprites: its colours
+   * in sprites 0-4, its outline (the snow that piles up on it) behind them in 7.
+   */
+  function setupLogo(logo) {
+    const top = 148 - logo.height - 2 * logo.top;      // circle centred where the C= logo is
+    for (let n = 0; n < 5; n++) {
+      const layer = logo.layers[n];
+      if (layer) extraSprites[LOGO_BLOCK + n] = layer.data;
+      S[SPRPTR + n] = layer ? LOGO_BLOCK + n : 0xe7;
+      V[0x27 + n] = layer ? layer.color : 0;
+      V[n * 2] = 153; V[n * 2 + 1] = top;
+    }
+    extraSprites[LOGO_BLOCK + 5] = logo.mask;
+    S[SPRPTR + 7] = LOGO_BLOCK + 5;
+    V[0x0e] = 153; V[0x0f] = top;
+    V[0x2e] = 1;
+    V[0x17] = 0x9f; V[0x1d] = 0xff;
+  }
 
   function* intro() {
     V[0x20] = 0; V[0x21] = 0;
@@ -356,6 +400,9 @@
     V[0x27] = 6; V[0x28] = 6; V[0x29] = 2;
     V[0x2a] = 1; V[0x2b] = 1; V[0x2c] = 1; V[0x2d] = 1;
     V[0x1b] = 0xff; V[0x1c] = 0; V[0x1d] = 0xff; V[0x17] = 0x07;
+    st.logo = pickLogo();
+    if (st.logo) setupLogo(st.logo);
+    const logoOn = st.logo ? 0x1f : 0x07, allOn = st.logo ? 0xff : 0x7f, endOn = st.logo ? 0x9f : 0x1f;
     yield 300;
 
     st.delayLong = 0xff;
@@ -412,9 +459,9 @@
     yield* settle();
     st.windSteps = 0;
     yield* settle();
-    V[0x15] |= 0x07;                              // the C= logo
+    V[0x15] |= logoOn;                            // the C= logo
     yield* settle();
-    V[0x15] = 0x7f;
+    V[0x15] = allOn;
     raiseLogoBase();
     st.groundChar = 0xf7;
     raiseLogoTop();
@@ -441,11 +488,12 @@
     sidW(0x04, 0x80);                             // wind stops
     st.delayLong = 0xff;
     textColor = 1;
-    for (const [row, col, text] of [[6, 11, 'SEASONS GREETINGS'], [18, 12, 'FROM COMMODORE']]) {
+    const from = st.logo ? st.logo.text : 'FROM COMMODORE';
+    for (const [row, col, text] of [[6, 11, 'SEASONS GREETINGS'], [18, Math.floor(19.5 - from.length / 2), from]]) {
       for (let i = 0; i < text.length; i++) yield printAt(row, col + i, text.charCodeAt(i));
     }
     for (let i = 0; i < 4; i++) yield* delayLong();
-    V[0x15] = 0x1f;
+    V[0x15] = endOn;
     yield* clearScreen();
     yield* delayLong(); yield* delayLong();
   }
@@ -659,6 +707,166 @@
   }
 
   // ---------------------------------------------------------------------------
+  // Enhanced: new animations for the scenes
+  // ---------------------------------------------------------------------------
+
+  /** A copy of a picture with one colour changed (the assets stay as they are). */
+  function recolor(pic, from, to) {
+    return { chars: pic.chars, colors: pic.colors.map((c) => (c === from ? to : c)) };
+  }
+
+  /** The window lights of the picture: groups of touching yellow cells. */
+  function findLights(pic) {
+    const seen = new Uint8Array(1000), groups = [];
+    for (let i = 0; i < 1000; i++) {
+      if (seen[i] || pic.colors[i] !== 7 || pic.chars[i] === 32) continue;
+      const cells = [], todo = [i];
+      seen[i] = 1;
+      while (todo.length) {
+        const j = todo.pop();
+        cells.push(j);
+        const r = Math.floor(j / 40), c = j % 40;
+        for (const [k, ok] of [[j - 40, r > 0], [j + 40, r < 24], [j - 1, c > 0], [j + 1, c < 39]]) {
+          if (ok && !seen[k] && pic.colors[k] === 7 && pic.chars[k] !== 32) { seen[k] = 1; todo.push(k); }
+        }
+      }
+      groups.push(cells);
+    }
+    return groups;
+  }
+
+  /** Every `every` seconds or so, one window light goes off (to offColor) or comes back on. */
+  function windowLights(offColor, every) {
+    const lights = findLights(picture).map((cells) => ({ cells, on: true }));
+    let next = clock.time + every * (0.5 + Math.random());
+    return () => {
+      if (clock.time < next || !lights.length) return;
+      next = clock.time + every * (0.75 + Math.random() * 0.5);
+      const l = lights[random(lights.length)];
+      l.on = !l.on;
+      for (const i of l.cells) { picture.colors[i] = l.on ? 7 : offColor; C[i] = picture.colors[i]; }
+    };
+  }
+
+  /**
+   * The Christmas tree's lights. Sprites 1-6 each show the same five lights:
+   * sprite $AD draws them big (a small cross), $AE small (a dot). The original
+   * switches all of them together. Here, in turn, for about 5 s each:
+   * all blink together; 5 random lights are big; then a single big light runs
+   * along the rows (bottom left to the right, up, back to the left, ...) to the
+   * top light and back again. Then it starts over. One step per hook call,
+   * the original's blinking rate.
+   */
+  function treeLights(pos) {
+    const big = assets.sprites[0xad], small = assets.sprites[0xae];
+    const centres = [[4, 3], [21, 2], [11, 12], [22, 18], [2, 18]];     // x, y in sprite pixels
+    const nearest = (x, y) => {
+      let best = 0, d = 1e9;
+      centres.forEach(([cx, cy], k) => { const e = (x - cx) ** 2 + (y - cy) ** 2; if (e < d) { d = e; best = k; } });
+      return best;
+    };
+    const shapes = centres.map(() => ({ big: [], small: [] }));
+    for (let y = 0; y < 21; y++) {
+      for (let x = 0; x < 24; x++) {
+        const byte = y * 3 + (x >> 3), bit = 0x80 >> (x & 7);
+        if (big[byte] & bit) shapes[nearest(x, y)].big.push([byte, bit]);
+        if (small[byte] & bit) shapes[nearest(x, y)].small.push([byte, bit]);
+      }
+    }
+    // Every light on the screen (sprite n = 1-6, light k), with its position (expanded sprites)
+    const all = [];
+    for (let n = 1; n < 7; n++) {
+      centres.forEach(([cx, cy], k) => all.push({ n, k, x: pos[n][0] + 2 * cx, y: pos[n][1] + 2 * cy }));
+    }
+    // Rows for the running light: lights within 4 lines of each other, bottom row first
+    const byY = all.slice().sort((a, b) => b.y - a.y);
+    const rows = [];
+    for (const l of byY) {
+      const row = rows[rows.length - 1];
+      if (row && row[row.length - 1].y - l.y <= 4) row.push(l); else rows.push([l]);
+    }
+    const run = [];
+    rows.forEach((row, i) => run.push(...row.sort((a, b) => (i % 2 ? b.x - a.x : a.x - b.x))));
+    const runOrder = [...run, ...run.slice(0, -1).reverse()];   // up to the top and back to the start
+
+    function show(isBig) {
+      for (let n = 1; n < 7; n++) {
+        const d = new Uint8Array(64);
+        for (let k = 0; k < 5; k++) {
+          for (const [byte, bit] of isBig(all[(n - 1) * 5 + k]) ? shapes[k].big : shapes[k].small) d[byte] |= bit;
+        }
+        extraSprites[TREE_BLOCK + n - 1] = d;
+      }
+    }
+
+    let phase = 0, phaseEnd = clock.time + 5, on = true, step = 0, chosen = new Set();
+    return {
+      show,
+      step() {
+        if (phase < 2 && clock.time >= phaseEnd) { phase++; phaseEnd = clock.time + 5; step = 0; }
+        if (phase === 0) {
+          on = !on;
+          show(() => on);
+        } else if (phase === 1) {
+          chosen = new Set();
+          while (chosen.size < 5) chosen.add(all[random(all.length)]);
+          show((l) => chosen.has(l));
+        } else {
+          const lit = runOrder[step];
+          show((l) => l === lit);
+          if (++step >= runOrder.length) { phase = 0; phaseEnd = clock.time + 5; on = true; show(() => true); }
+        }
+      },
+    };
+  }
+
+  /** Every 3 to 6 seconds a drop of wax runs down one side of the candle, top to bottom in half a second. */
+  function waxDrips() {
+    const SIDES = [
+      { col: 15, top: 5, bottom: 14, ch: 0x67 },     // left side: bar at the right of the cell
+      { col: 24, top: 7, bottom: 13, ch: 0x65 },     // right side: bar at the left
+    ];
+    let next = clock.time + 3 + Math.random() * 3, drip = null;
+    const restore = (i) => { S[i] = picture.chars[i]; C[i] = picture.colors[i]; };
+    return () => {
+      const t = clock.time;
+      if (!drip) {
+        if (t < next) return;
+        drip = { ...SIDES[random(2)], t0: t, row: -1 };
+      }
+      const rows = drip.bottom - drip.top + 1;
+      const row = drip.top + Math.floor(((t - drip.t0) / 0.5) * rows);
+      if (row === drip.row) return;
+      if (drip.row >= 0) restore(drip.row * 40 + drip.col);
+      if (row > drip.bottom) { drip = null; next = t + 3 + Math.random() * 3; return; }
+      const i = row * 40 + drip.col;
+      S[i] = drip.ch; C[i] = 2;
+      drip.row = row;
+    };
+  }
+
+  // The star above the angel: a yellow diamond at row 5, column 19, with 8 points.
+  const STAR_POINTS = [
+    [[3, 19], [4, 19]], [[4, 20]], [[5, 20], [5, 21]], [[6, 20]],
+    [[6, 19], [7, 19]], [[6, 18]], [[5, 18], [5, 17]], [[4, 18]],
+  ];
+
+  /** One of the star's 8 points shines white for about a second, then the next one. */
+  function starTwinkle() {
+    let cur = -1, next = clock.time;
+    const paint = (p, c) => { for (const [r, col] of STAR_POINTS[p]) C[r * 40 + col] = c; };
+    return () => {
+      if (clock.time < next) return;
+      next = clock.time + 1;
+      if (cur >= 0) paint(cur, 7);
+      let p;
+      do p = random(8); while (p === cur);
+      paint(p, 1);
+      cur = p;
+    };
+  }
+
+  // ---------------------------------------------------------------------------
   // The scenes. Each sets up the picture and sprites and installs its hook.
   // ---------------------------------------------------------------------------
 
@@ -667,11 +875,13 @@
     yield silence();
     restoreScreen();
     st.delayShortLo = 4; st.delayShortHi = 1;
-    picture = assets.screens.village;
+    // Enhanced: the dark grey house and door are light grey; window lights go off and on
+    picture = recolor(assets.screens.village, 11, 15);
     V[0x15] = 0;
     yield* revealFromCenter();
     counters.village.reload = 0;
     st.hook = function* () { if (counters.village.tick()) yield* sceneSnow(); yield 20; };
+    st.tick = windowLights(11, 2);
   }
 
   /** JINGLE BELLS: Christmas tree with twinkling lights [$CE60] */
@@ -682,18 +892,17 @@
     yield* growPicture();
     V[0x21] = 0; V[0x10] = 0; V[0x1b] = 0; V[0x1c] = 0x01;
     S[SPRPTR] = 0xac;
-    for (let n = 1; n < 7; n++) S[SPRPTR + n] = 0xad;
+    for (let n = 1; n < 7; n++) S[SPRPTR + n] = TREE_BLOCK + n - 1;    // Enhanced: lights drawn per frame
     const pos = [[0xa5, 0x2a], [0xa8, 0x50], [0x8a, 0x82], [0xc1, 0x8f], [0x64, 0xad], [0x96, 0xbb], [0xdc, 0xbb]];
     pos.forEach(([x, y], n) => { V[n * 2] = x; V[n * 2 + 1] = y; });
     V[0x17] = 0xff; V[0x1d] = 0xff;
     for (let n = 0; n < 6; n++) V[0x27 + n] = 4;
     V[0x25] = 0x0e; V[0x26] = 0x0a;
     counters.tree.reload = 0;
+    const lights = treeLights(pos);
+    lights.show(() => true);
     st.hook = function* () {                      // [$CF45] lights on / off
-      if (counters.tree.tick()) {
-        const d = S[SPRPTR + 1] === 0xad ? 1 : -1;
-        for (let n = 1; n < 7; n++) S[SPRPTR + n] += d;
-      }
+      if (counters.tree.tick()) lights.step();
       yield 60;
     };
     V[0x15] = 0x7f;
@@ -722,12 +931,13 @@
     yield* blockStorm(0x63, 5, 2);                // green and red blocks
     V[0x15] = 0x03;
     yield* dissolveIn();
+    st.tick = waxDrips();                         // Enhanced
   }
 
   /** RUDOLPH THE RED-NOSED REINDEER: Santa's sleigh over the city [$9800] */
   function* rudolph() {
     restoreScreen();
-    picture = assets.screens.city;
+    picture = recolor(assets.screens.city, -1, -1);   // a copy: its window lights change
     V[0x15] = 0; V[0x21] = 0; V[0x10] = 0; V[0x1b] = 0xff; V[0x1c] = 0;
     resetSleighSprites();
     V[0x00] = 0;
@@ -739,6 +949,7 @@
     st.rudolphPhase = 0;
     yield 600;
     yield* growPicture();
+    st.tick = windowLights(0, 2);                 // Enhanced: lights go out and come back on
   }
 
   function resetSleighSprites() {
@@ -818,6 +1029,7 @@
     picture = assets.screens.window;
     V[0x15] = 0;
     yield* dissolveIn();
+    st.tick = starTwinkle();                      // Enhanced
   }
 
   /** FROSTY THE SNOWMAN: children playing in the snow [$CD10] */
@@ -958,6 +1170,19 @@
     }
   }
 
+  /** Pass the routine's cycles on in frame-sized steps, calling st.tick after each. */
+  const TICK = 17000;
+  function* ticking(gen) {
+    for (;;) {
+      const r = gen.next();
+      if (r.done) return;
+      let c = r.value || 0;
+      while (c > TICK) { yield TICK; c -= TICK; if (st.tick) st.tick(); }
+      yield c;
+      if (st.tick) st.tick();
+    }
+  }
+
   /** All voices off and volume 0 (the scenes' songs come from the page, not the SID). */
   function quiet() {
     sidW(0x04, 0); sidW(0x0b, 0); sidW(0x12, 0); sidW(0x18, 0);
@@ -997,9 +1222,11 @@
     yield BASIC.SYS_NUM;
     restoreScreen();
     V[0x15] = 0;
-    yield* skippable(setup());
-    if (m) yield* skippable(untilSongEnds(m, J, K));
-    else yield* skippable(carol(assets.songs[tune], J, K));
+    st.tick = null;
+    yield* ticking(skippable(setup()));
+    if (m) yield* ticking(skippable(untilSongEnds(m, J, K)));
+    else yield* ticking(skippable(carol(assets.songs[tune], J, K)));
+    st.tick = null;
   }
 
   /** The whole program: the intro (with its wind), the scenes, the closing spiral. */

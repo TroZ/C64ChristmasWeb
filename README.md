@@ -14,7 +14,7 @@ the timing stays within a quarter of a second over the whole 4½-minute program.
 | Folder | Version | Status |
 |---|---|---|
 | `classic/` | Faithful recreation of the original C64 program | Done |
-| `enhanced/` | The original plus new animations and features | Planned |
+| `enhanced/` | Your own music, no border, new animations and scenes | In progress |
 
 ## To run
 
@@ -25,6 +25,21 @@ Keys: **M** mute, **F** fullscreen.
 
 The picture is the full NTSC frame including the border (384×247), shown with the 0.75:1
 pixel shape of a US TV set, as large as the window allows.
+
+## The Enhanced version
+
+- The picture fills the window, without the C64's border.
+- Each scene after the intro plays a song from your own music and lasts until it ends. Put
+  music in `songs/` and run the script there (see `songs/README.txt`). A bar under the
+  picture has play/pause, next, the song's time and title, and a playlist editor; the
+  playlist is kept in the browser. Without a song list the original music plays.
+- The sales pitch is gone.
+- New animations: the intro shows one of several logos (Commodore, Chrome, Firefox, Edge,
+  Opera, Safari) with snow piling up on it; window lights go off and on in the village and
+  the city; the tree's lights blink in three patterns; wax drips down the candle; the star
+  above the angel twinkles.
+
+Keys: **Space** pause, **N** next song, **P** playlist, **M** mute, **F** fullscreen.
 
 ## What the original does
 
@@ -62,6 +77,8 @@ original's rhythm, including its unevenness.
 ```
 index.html        landing page
 classic/          the Classic version (classic/js/demo.js is the ported program)
+enhanced/         the Enhanced version (its own copy of the program, plus music, playlist, logos)
+songs/            your music for the Enhanced version, and the scripts that list it
 shared/c64/       virtual C64: VIC-II renderer, SID sound chip, clock
 shared/data/      assets.js: pictures, sprites, songs and character set (generated)
 shared/ui/        page controls and styles
