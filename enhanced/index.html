@@ -60,16 +60,19 @@ READY.
         <select id="pl-available" size="16"></select>
       </section>
       <div class="pl-move">
+        <button id="pl-add-all" type="button" title="Add all songs to the end of the playlist" aria-label="Add all to playlist">&#x25b6;&#x2759;</button>
         <button id="pl-add" type="button" title="Add to the end of the playlist" aria-label="Add to playlist">&#x25b6;</button>
         <button id="pl-remove" type="button" title="Remove from the playlist" aria-label="Remove from playlist">&#x25c0;</button>
+        <button id="pl-remove-all" type="button" title="Remove all songs from the playlist" aria-label="Remove all from playlist">&#x2759;&#x25c0;</button>
       </div>
       <section>
         <label for="pl-list">Playlist</label>
         <div class="pl-tools">
           <button id="pl-up" type="button">Move up</button>
           <button id="pl-down" type="button">Move down</button>
+          <span class="pl-hint">Or drag songs to reorder</span>
         </div>
-        <select id="pl-list" size="16"></select>
+        <select id="pl-list" size="16" title="Drag a song to move it"></select>
       </section>
     </div>
     <footer>

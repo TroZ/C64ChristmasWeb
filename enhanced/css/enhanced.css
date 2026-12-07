@@ -99,6 +99,7 @@ main.enhanced { justify-content: center; }
 .pl-body section > label { font-weight: bold; }
 .pl-tools { display: flex; align-items: center; gap: 6px; min-height: 30px; }
 .pl-tools label { color: var(--muted); }
+.pl-tools .pl-hint { color: var(--muted); font-size: 12px; }
 .pl-body select {
   background: #111217;
   color: var(--text);
@@ -108,6 +109,7 @@ main.enhanced { justify-content: center; }
 }
 .pl-body select[size] { width: 100%; height: min(420px, 55vh); }
 .pl-body select option { padding: 2px 4px; }
+#pl-list.dragging { cursor: grabbing; }
 .pl-body select option:checked { background: #3b4a8a linear-gradient(#3b4a8a, #3b4a8a); color: #fff; }
 .pl-move {
   display: flex;

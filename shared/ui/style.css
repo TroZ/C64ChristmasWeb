@@ -133,6 +133,7 @@ a { color: var(--accent); }
   font: bold clamp(22px, 5vw, 34px) "Courier New", ui-monospace, monospace;
 }
 .landing > p { margin: 0 0 20px; color: var(--muted); }
+.landing > .source { margin: 20px 0 0; }
 .versions {
   list-style: none; margin: 0; padding: 0;
   display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px;
