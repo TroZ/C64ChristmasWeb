@@ -4,3 +4,4 @@ tools/tests/output/
 songs/*
 !songs/README.txt
 !songs/make-playlist.*
+dist/

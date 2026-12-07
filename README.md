@@ -103,6 +103,7 @@ deno task test      # run all tests
 deno task compare   # compare the port with the original, checkpoint by checkpoint
 deno task render    # contact sheets of frames in tools/output/ (add --orig for the original)
 deno task extract   # regenerate shared/data/assets.js from the disk image
+deno task release 1.0   # build dist/C64ChristmasWeb-1.0.zip for a release
 ```
 
 The tests run the original program in a 6502 emulator (`tools/harness/`) next to the port
@@ -110,6 +111,21 @@ and compare the screen, colours, sprites and VIC-II and SID registers at about 1
 checkpoints (every scene, every note, and every step of the intro), as well as the timing.
 They also check the extracted data against the disk image, and the SID, VIC-II and clock
 models on their own.
+
+## Releases
+
+A release zip holds only what is needed to run it: `index.html`, this README, the licence,
+`classic/`, `enhanced/`, `shared/` and the `songs/` scripts (not `docs/`, `tools/` or
+`orig/`). `deno task release <version>` builds it with `git archive` from the last commit,
+so uncommitted changes, your own songs and the generated playlist files are never in it,
+and the Mac playlist script stays executable. Attach it to a GitHub release, for example
+`gh release create v1.0 dist/C64ChristmasWeb-1.0.zip`; GitHub adds the full source as well.
+The complete project, with the tools and tests, is at https://github.com/TroZ/C64ChristmasWeb.
+
+## Licence
+
+The code is under the MIT licence (see `LICENSE`). That does not cover the original demo's
+content or the C64 character ROM, below.
 
 ## Credits
 
