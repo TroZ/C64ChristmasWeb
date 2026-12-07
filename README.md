@@ -18,7 +18,10 @@ the timing stays within a quarter of a second over the whole 4½-minute program.
 
 ## To run
 
-Open `index.html` in a modern web browser (uses canvas and Web Audio) and pick a version,
+Play it online at **https://troz.github.io/C64ChristmasWeb/**. The online Enhanced version
+plays the original music; to use your own, download the project and add songs (see below).
+
+Or open `index.html` in a modern web browser (uses canvas and Web Audio) and pick a version,
 or open `classic/index.html` directly. Click or press Enter to start; the demo then loops.
 
 Keys: **M** mute, **F** fullscreen.
