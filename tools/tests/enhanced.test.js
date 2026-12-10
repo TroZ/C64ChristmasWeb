@@ -41,8 +41,9 @@ function fakePlayer(len, count = 3) {
   return m;
 }
 
-const SCENE_ORDER = ['Seasons Greetings', 'Good Christian Men Rejoice', 'Jingle Bells', 'Sledding', 'Silent Night',
-  'Menorah', 'Rudolph the Red-Nosed Reindeer', 'Angels We Have Heard on High', 'Frosty the Snowman', 'Snowball Fight', 'end'];
+const SCENE_ORDER = ['Seasons Greetings', 'Good Christian Men Rejoice', 'Jingle Bells', 'Silent Night', 'Menorah',
+  'Rudolph the Red-Nosed Reindeer', 'Sledding', 'Snowball Fight', 'Angels We Have Heard on High', 'Yule Log',
+  'Frosty the Snowman', 'end'];
 
 Deno.test('without a song list: the original carols, in order, without the sales pitch, then it loops', () => {
   const { scenes } = run(null, 700);
@@ -55,20 +56,20 @@ Deno.test('the original carols keep their classic timing when there is no song l
   const { scenes } = run(null, 450);
   const at = (n) => scenes.find((s) => s.name === n).t;
   // Classic: Jingle Bells starts about 77 s in and Frosty about 210 s in (see tools/compare.js);
-  // without the new scenes in between (Sledding and Menorah borrow carols) that is 100-160 s.
-  const d = at('Frosty the Snowman') - at('Jingle Bells') - (at('Silent Night') - at('Sledding'))
-    - (at('Rudolph the Red-Nosed Reindeer') - at('Menorah'));
+  // without the new scenes in between (they borrow carols) that is 100-160 s.
+  const d = at('Frosty the Snowman') - at('Jingle Bells') - (at('Rudolph the Red-Nosed Reindeer') - at('Menorah'))
+    - (at('Angels We Have Heard on High') - at('Sledding')) - (at('Frosty the Snowman') - at('Yule Log'));
   assert.ok(d > 100 && d < 160, `${d.toFixed(1)} s`);
 });
 
 Deno.test('with songs: every scene but the intro starts the next song and lasts until it ends', () => {
   const m = fakePlayer(30, 4);
   const { X, scenes } = run(m, 400, (X) => { m.X = X; });
-  // intro (no song), then nine scenes with a song each, wrapping round the 4-song playlist
+  // intro (no song), then ten scenes with a song each, wrapping round the 4-song playlist
   assert.deepEqual(m.plays.slice(0, 6).map((p) => p.song), ['song0.mp3', 'song1.mp3', 'song2.mp3', 'song3.mp3', 'song0.mp3', 'song1.mp3']);
-  const songScenes = scenes.filter((s) => s.name !== 'Seasons Greetings' && s.name !== 'end').slice(0, 9);
-  assert.deepEqual(songScenes.map((s) => s.name), SCENE_ORDER.slice(1, 10));
-  for (let i = 0; i < 8; i++) {
+  const songScenes = scenes.filter((s) => s.name !== 'Seasons Greetings' && s.name !== 'end').slice(0, 10);
+  assert.deepEqual(songScenes.map((s) => s.name), SCENE_ORDER.slice(1, 11));
+  for (let i = 0; i < 9; i++) {
     const len = songScenes[i + 1].t - songScenes[i].t;
     // the song is 30 s; the scene notices within one note's pause
     assert.ok(len >= 30 && len < 31.5, `${songScenes[i].name}: ${len.toFixed(2)} s`);
@@ -385,4 +386,39 @@ sceneTest('menorah: the shamash is lit, then one candle every 2 s from the left;
     assert.ok(Math.abs(changes[9].t - changes[8].t - 5) < 0.1);
     assert.ok(colours.has(7) && colours.has(8) && colours.has(2), [...colours].join(','));
   };
+});
+
+sceneTest('yule log: a fire of sprites burns behind the logs, and sparks fly up', (during) => {
+  const pixels = [0, 0, 0, 0], frames = new Set();
+  let picOk = false, setupOk = true, sparkYs = [];
+  during('Yule Log', (X) => {
+    const V = X.vic.regs, S = X.vic.screen;
+    if (!X.state.tick) return;
+    // logs (cut ends at the log ends) in the empty opening, bricks round it, the hearth below
+    picOk = S[20 * 40 + 12] === 0x51 && S[20 * 40 + 27] === 0x51 && S[12 * 40 + 20] === 32
+      && [0xef, 0xfa].includes(S[12 * 40 + 5]) && S[22 * 40 + 20] === 0xa0;
+    if ((V[0x15] & 0x3f) !== 0x3f || (V[0x1b] & 0x3f) !== 0x3f || V[0x1c] !== 0x3f || V[0x1d] !== 0x3f) setupOk = false;
+    let sig = '';
+    for (let n = 0; n < 6; n++) {
+      const d = X.vic.spriteData(S[0x3f8 + n]);
+      for (let i = 0; i < 63; i++) for (let k = 0; k < 4; k++) pixels[(d[i] >> (k * 2)) & 3]++;
+      sig += d.join(',');
+    }
+    frames.add(sig);
+    if (V[0x15] & 0x40) sparkYs.push(V[0x0d]);
+  });
+  return () => {
+    assert.ok(picOk, 'fireplace drawn');
+    assert.ok(setupOk, 'six multicolour, expanded fire sprites behind the characters');
+    assert.ok(pixels[1] > 0 && pixels[2] > 0 && pixels[3] > 0, `red / orange / yellow pixels: ${pixels.slice(1)}`);
+    assert.ok(frames.size > 100, `the fire moves (${frames.size} different frames)`);
+    assert.ok(sparkYs.length > 50 && sparkYs.some((y, i) => i > 0 && y < sparkYs[i - 1]), 'sparks rise');
+  };
+});
+
+Deno.test('without a song list, scenes with the same carol have at least two scenes between them', () => {
+  const { SCENES } = load(ENHANCED).demo;
+  SCENES.forEach(([name, , tune], i) => {
+    for (let j = i + 1; j < Math.min(i + 3, SCENES.length); j++) assert.notEqual(SCENES[j][2], tune, `${name} / ${SCENES[j][0]}`);
+  });
 });

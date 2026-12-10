@@ -42,9 +42,11 @@ pixel shape of a US TV set, as large as the window allows.
   Opera, Safari) with snow piling up on it; window lights go off and on in the village and
   the city; the tree's lights blink in three patterns; wax drips down the candle; the star
   above the angel twinkles.
-- Three new scenes, drawn with the C64's characters and sprites: children sledding down a
-  hill, a menorah whose candles are lit one by one, and a snowball fight between the two
-  children from the Frosty scene. Without a song list they borrow one of the original carols.
+- Four new scenes, drawn with the C64's characters and sprites: children sledding down a
+  hill, a menorah whose candles are lit one by one, a snowball fight between the two
+  children from the Frosty scene, and a yule log fire roaring in a brick fireplace. Without a
+  song list they borrow one of the original carols, with at least two scenes between a
+  carol's own scene and the new scene that borrows it.
 
 Keys: **Space** pause, **N** next song, **P** playlist, **M** mute, **F** fullscreen.
 

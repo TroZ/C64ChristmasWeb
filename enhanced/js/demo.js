@@ -1435,6 +1435,144 @@
     st.tick = menorahLights();
   }
 
+  // --- Yule log --------------------------------------------------------------------
+
+  const FIRE = 0xf5, SPARK = 0xfb;       // 0xf5-0xfa the fire (sprites 0-5), 0xfb a spark (sprites 6, 7)
+  extraSprites[SPARK] = spriteFromText(['##'.padEnd(24, '.'), '##'.padEnd(24, '.')]);
+
+  // The firebox opening: columns 11-28, rows 9-21.
+  const BOX_LEFT = 11, BOX_RIGHT = 28, BOX_TOP = 9;
+  const RED = 2, ORANGE = 8, BROWN = 9, YELLOW = 7, DGREY = 11, GREY = 12, LGREY = 15, GREEN = 5;
+
+  /**
+   * A brick fireplace under a wooden mantel, with two stockings, a stone
+   * hearth and three logs on a grate. Each brick is two cells: a reversed
+   * lower-quarter block, then a reversed bottom-right corner, so the black
+   * background shows through as the mortar; the rows are staggered.
+   */
+  function yuleLogPicture() {
+    const pic = blankPicture();
+    // bricks
+    for (let r = 5; r <= 21; r++) {
+      let color = RED;
+      for (let c = 4; c <= 35; c++) {
+        if (!((c + r) & 1)) color = random(8) ? RED : BROWN;   // a brick's left half: pick its colour
+        put(pic, r, c, (c + r) & 1 ? 0xfa : 0xef, color);
+      }
+    }
+    // the mantel
+    for (let c = 2; c <= 37; c++) { put(pic, 2, c, LOWER[3], BROWN); put(pic, 3, c, 0xa0, BROWN); }
+    for (let c = 3; c <= 36; c++) put(pic, 4, c, 0x77, BROWN);
+    // stone round the opening, and the opening itself
+    for (let c = BOX_LEFT - 1; c <= BOX_RIGHT + 1; c++) put(pic, BOX_TOP - 1, c, 0xa0, GREY);
+    for (let r = BOX_TOP; r <= 21; r++) {
+      put(pic, r, BOX_LEFT - 1, 0xa0, GREY); put(pic, r, BOX_RIGHT + 1, 0xa0, GREY);
+      for (let c = BOX_LEFT; c <= BOX_RIGHT; c++) put(pic, r, c, 32, 1);
+    }
+    // the hearth
+    for (let c = 2; c <= 37; c++) put(pic, 22, c, 0xa0, LGREY);
+    for (let c = 1; c <= 38; c++) put(pic, 23, c, 0xa0, GREY);
+    for (let c = 0; c <= 39; c++) put(pic, 24, c, 0xa0, DGREY);
+    // stockings: a white cuff, a green leg and a foot
+    for (const [c, toe] of [[6, 1], [32, -1]]) {
+      put(pic, 5, c, 0xa0, 1); put(pic, 5, c + 1, 0xa0, 1);
+      for (const r of [6, 7]) { put(pic, r, c, 0xa0, GREEN); put(pic, r, c + 1, 0xa0, GREEN); }
+      for (const cc of [c, c + 1, toe > 0 ? c + 2 : c - 1]) put(pic, 8, cc, 0xa0, GREEN);
+    }
+    // the grate and the logs: brown bark, pale cut ends
+    for (let c = 12; c <= 27; c++) put(pic, 21, c, 0x77, DGREY);
+    // two logs side by side (a gap between them), a third across them; the upper one's
+    // lowest two pixel rows are left black so the logs stand apart
+    for (const [r, c0, c1, body] of [[20, 12, 18, 0xa0], [20, 21, 27, 0xa0], [19, 15, 24, 0xef]]) {
+      for (let c = c0 + 1; c < c1; c++) put(pic, r, c, body, BROWN);
+      put(pic, r, c0, 0x51, LGREY); put(pic, r, c1, 0x51, LGREY);
+    }
+    return pic;
+  }
+
+  // The fire: a grid of heat behind the logs, 36 x 42 multicolour pixels (six
+  // expanded sprites, three across and two down), the demo-scene way: the
+  // embers (two hidden rows at the bottom) glow at random, and each pixel is
+  // the average of the pixels below it, a little cooler (more so at the
+  // sides). Hotter is red, then orange, then yellow.
+  const FIRE_W = 36, FIRE_H = 42, FIRE_MAX = 100;
+  const FIRE_X = BOX_LEFT * 8, FIRE_Y = 168 - FIRE_H * 2;     // its bottom is at the grate
+
+  function fireplace() {
+    const ROWS = FIRE_H + 2;
+    let heat = new Float32Array(FIRE_W * ROWS), next = new Float32Array(FIRE_W * ROWS);
+    // how strongly each column of the logs burns: most in the middle, none at the ends
+    const base = Array.from({ length: FIRE_W }, (_, x) => Math.max(0, Math.min(1, Math.min(x - 2, 34 - x) / 5)));
+    const cool = Array.from({ length: FIRE_W }, (_, x) => 2.1 * (1 + 1.5 * Math.abs(x + 0.5 - FIRE_W / 2) / (FIRE_W / 2)));
+    const at = (x, y) => (x < 0 || x >= FIRE_W || y >= ROWS ? 0 : heat[y * FIRE_W + x]);
+    const sparks = [{ n: 6, until: 0 }, { n: 7, until: 0 }];
+    let last = 0;
+    const level = (h) => (h > 42 ? 3 : h > 24 ? 2 : h > 10 ? 1 : 0);
+
+    function step() {
+      for (let y = FIRE_H; y < ROWS; y++) {
+        for (let x = 0; x < FIRE_W; x++) next[y * FIRE_W + x] = random(2) ? FIRE_MAX * base[x] : 0;
+      }
+      for (let y = 0; y < FIRE_H; y++) {
+        for (let x = 0; x < FIRE_W; x++) {
+          const v = (at(x - 1, y + 1) + at(x, y + 1) + at(x + 1, y + 1) + at(x, y + 2)) / 4;
+          next[y * FIRE_W + x] = Math.max(0, v - cool[x] * Math.random());
+        }
+      }
+      [heat, next] = [next, heat];
+      for (let s = 0; s < 6; s++) {
+        const d = new Uint8Array(64), cx = (s % 3) * 12, cy = Math.floor(s / 3) * 21;
+        for (let y = 0; y < 21; y++) {
+          for (let x = 0; x < 12; x++) d[y * 3 + (x >> 2)] |= level(heat[(cy + y) * FIRE_W + cx + x]) << (6 - 2 * (x & 3));
+        }
+        extraSprites[FIRE + s] = d;
+      }
+    }
+
+    // Now and then a spark flies up out of the fire, and goes out (or behind the stone).
+    function spark(sp, t, dt) {
+      const bit = 1 << sp.n;
+      if (!sp.y) {
+        if (t < sp.until) return;
+        Object.assign(sp, { x: FIRE_X + 24 + random(96), y: 150, vy: 50 + random(40), phase: Math.random() * 6, end: t + 0.8 + Math.random() });
+        V[0x27 + sp.n] = random(2) ? YELLOW : ORANGE;
+        V[0x15] |= bit;
+      }
+      sp.y -= sp.vy * dt;
+      if (sp.y < BOX_TOP * 8 - 12 || t > sp.end) { sp.y = 0; sp.until = t + 0.3 + Math.random() * 1.5; V[0x15] &= ~bit; return; }
+      placeSprite(sp.n, sp.x + Math.sin(t * 5 + sp.phase) * 6, sp.y);
+    }
+
+    let prev = clock.time;
+    return () => {
+      const t = clock.time;
+      if (t - last >= 0.04) { step(); last = t; }
+      for (const sp of sparks) spark(sp, t, t - prev);
+      prev = t;
+    };
+  }
+
+  /** YULE LOG: logs burn in a brick fireplace. */
+  function* yuleLog() {
+    st.hook = function* () { yield 6; };
+    restoreScreen();
+    picture = yuleLogPicture();
+    V[0x15] = 0; V[0x10] = 0;
+    yield* growPicture();
+    for (let s = 0; s < 6; s++) {
+      S[SPRPTR + s] = FIRE + s;
+      placeSprite(s, FIRE_X + (s % 3) * 48, FIRE_Y + Math.floor(s / 3) * 42);
+      V[0x27 + s] = ORANGE;
+    }
+    S[SPRPTR + 6] = S[SPRPTR + 7] = SPARK;
+    V[0x1c] = 0x3f; V[0x17] = 0x3f; V[0x1d] = 0x3f;   // the fire: multicolour and expanded
+    V[0x25] = RED; V[0x26] = YELLOW;
+    V[0x1b] = 0xff;                                  // behind the logs, the bricks and the stone
+    st.tick = fireplace();
+    st.tick();
+    V[0x15] = 0x3f;
+  }
+
   /** The end [$CB96]: spiral clear and a pause. */
   function* theEnd() {
     yield silence();
@@ -1576,15 +1714,17 @@
   // name, set-up routine, original tune (played when there is no song list), J, K.
   // The new scenes borrow a carol when there is no song list.
   const SCENES = [
+    // (a scene that borrows a carol has at least two others between it and the carol's own scene)
     ['Good Christian Men Rejoice', goodChristian, 'goodChristian', 94, 20],
     ['Jingle Bells', jingleBells, 'jingleBells', 88, 25],
-    ['Sledding', sledding, 'jingleBells', 88, 25],
     ['Silent Night', silentNight, 'silentNight', 120, 30],
     ['Menorah', menorah, 'goodChristian', 94, 20],
     ['Rudolph the Red-Nosed Reindeer', rudolph, 'rudolph', 35, 80],
-    ['Angels We Have Heard on High', angels, 'angels', 129, 15],
-    ['Frosty the Snowman', frosty, 'frosty', 62, 40],
+    ['Sledding', sledding, 'jingleBells', 88, 25],
     ['Snowball Fight', snowballFight, 'frosty', 62, 40],
+    ['Angels We Have Heard on High', angels, 'angels', 129, 15],
+    ['Yule Log', yuleLog, 'silentNight', 120, 30],
+    ['Frosty the Snowman', frosty, 'frosty', 62, 40],
   ];
 
   function* runScene([name, setup, tune, J, K]) {
@@ -1649,5 +1789,5 @@
     drawPicture = wrap('drawPicture', drawPicture);
   }
 
-  X.demo = { program, init, scenes: { intro, goodChristian, jingleBells, sledding, silentNight, menorah, rudolph, angels, frosty, snowballFight, theEnd }, SCENES };
+  X.demo = { program, init, scenes: { intro, goodChristian, jingleBells, sledding, silentNight, menorah, rudolph, angels, yuleLog, frosty, snowballFight, theEnd }, SCENES };
 })(globalThis.XMAS = globalThis.XMAS || {});
